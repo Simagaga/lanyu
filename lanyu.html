@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lanyu 智慧全功能同步看板</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800 antialiased pb-12">
+
+    <!-- 頂部導航欄 -->
+    <header class="sticky top-0 z-50 bg-slate-900 text-white shadow-md px-4 py-3 flex justify-between items-center">
+        <h1 class="text-lg font-bold tracking-wider">🏝️ Lanyu 全功能看板</h1>
+        <button onclick="fetchCloudData()" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-full shadow transition-all flex items-center gap-1">
+            🔄 實時同步
+        </button>
+    </header>
+
+    <main class="p-3 space-y-4">
+        <!-- 狀態提示 -->
+        <div id="status-bar" class="bg-sky-50 border-l-4 border-sky-500 p-3 rounded-r-lg text-xs text-sky-800 shadow-xs flex justify-between items-center">
+            <span>📡 正在透過安全跨表技術解析 14 欄原始表單資料...</span>
+        </div>
+
+        <!-- 主看板：房間動態甘特圖 -->
+        <div class="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
+            <div class="p-3 bg-slate-100 border-b border-slate-200 font-bold text-sm flex items-center justify-between">
+                <span>📊 實時房型時間軸</span>
+                <span class="text-xs text-slate-500 font-normal">範圍：7/4 ~ 7/15</span>
+            </div>
+            
+            <div class="overflow-x-auto no-scrollbar flex">
+                <!-- 左側固定房號欄 -->
+                <div class="sticky left-0 bg-white z-20 border-r border-slate-300 shadow-md shrink-0 w-28">
+                    <div class="h-10 bg-slate-200 border-b border-slate-300 flex items-center justify-center font-semibold text-xs text-slate-600">房型名稱</div>
+                    <div id="room-labels-container"></div>
+                </div>
+
+                <!-- 右側時間線 -->
+                <div class="relative shrink-0">
+                    <div class="flex h-10 bg-slate-100 border-b border-slate-300" id="date-headers-container"></div>
+                    <div class="relative" id="gantt-rows-container"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 點擊訂房顯示詳細資料的底部抽屜 -->
+    <div id="detail-modal" class="hidden fixed inset-0 z-40 bg-black/50 flex items-end justify-center p-0 backdrop-blur-xs">
+        <div class="bg-white rounded-t-2xl w-full p-5 shadow-2xl space-y-3 max-h-[85vh] overflow-y-auto text-sm animate-in slide-in-from-bottom duration-200" onclick="event.stopPropagation()">
+            <div class="flex justify-between items-center border-b border-slate-200 pb-2">
+                <h3 class="font-bold text-lg text-slate-900 flex items-center gap-2">📋 訂房與船票交通明細</h3>
+                <button onclick="closeDetailModal()" class="text-slate-400 hover:text-slate-600 text-2xl px-2">&times;</button>
+            </div>
+            <!-- 詳細內容排版區 -->
+            <div class="grid grid-cols-2 gap-y-3 gap-x-4 py-2" id="detail-content"></div>
+            <!-- 功能按鈕區 -->
+            <div class="pt-2" id="detail-actions"></div>
+        </div>
+    </div>
+
+    <!-- 手動輸入匯款資料的對話彈窗 -->
+    <div id="deposit-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs" onclick="closeDepositModal()">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150 text-sm" onclick="event.stopPropagation()">
+            <div class="flex justify-between items-center border-b border-slate-200 pb-2">
+                <h3 class="font-bold text-base text-slate-900 flex items-center gap-1">💰 輸入核帳匯款明細</h3>
+                <button onclick="closeDepositModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+            </div>
+            <form id="deposit-form" class="space-y-3">
+                <input type="hidden" id="dep-name">
+                <input type="hidden" id="dep-room">
+                <input type="hidden" id="dep-in">
+                
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">匯款日期</label>
+                    <input type="date" id="dep-date" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-sky-500">
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">帳號末五碼</label>
+                    <input type="text" id="dep-five" maxlength="5" pattern="\d{5}" required placeholder="請輸入精準 5 位數字" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-sky-500">
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">匯款金額 (元)</label>
+                    <input type="number" id="dep-amount" required placeholder="請輸入新台幣金額" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-sky-500">
+                </div>
+                <div class="flex gap-3 pt-2">
+                    <button type="button" onclick="closeDepositModal()" class="w-1/2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium rounded-lg">取消</button>
+                    <button type="submit" class="w-1/2 py-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-lg shadow-md transition">確認送出雲端</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // 【請在此處替換】貼上您在 Google Apps Script 部署得到的「網頁應用程式 URL」
+        const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxnQ2aR1UAPyBMi6ReoVO1tgrcgAmXkG7wNqyJa75nogLQRgvfZZBwiGFLbgrs4cJdgcg/exec'; 
+
+        const rooms = [
+            { id: "大番", label: "大番 (套房)" }, { id: "海洋", label: "海洋 (套房)" },
+            { id: "草原", label: "草原 (套房)" }, { id: "無敵", label: "無敵 (套房)" },
+            { id: "海六", label: "海六 (六人房)" }, { id: "山六", label: "山六 (六人房)" },
+            { id: "小番", label: "小番 (套房)" }, { id: "海貳", label: "海貳 (雙人房)" },
+            { id: "中貳", label: "中貳 (雙人房)" }, { id: "山貳", label: "山貳 (雙人房)" },
+            { id: "六人背包-包房", label: "六人背包 ⛺ 包房" },
+            { id: "六人背包-床位1", label: "背包客床 🛌 Bed 1" }, { id: "六人背包-床位2", label: "背包客床 🛌 Bed 2" },
+            { id: "六人背包-床位3", label: "背包客床 🛌 Bed 3" }, { id: "六人背包-床位4", label: "背包客床 🛌 Bed 4" },
+            { id: "六人背包-床位5", label: "背包客床 🛌 Bed 5" }, { id: "六人背包-床位6", label: "背包客床 🛌 Bed 6" },
+            { id: "A2", label: "A2 (雅房)" }, { id: "B2", label: "B2 (雅房)" }, { id: "C2", label: "C2 (雅房)" },
+            { id: "A1", label: "A1 (雅房)" }, { id: "B1", label: "B1 (雅房)" }, { id: "C1", label: "C1 (雅房)" }
+        ];
+
+        const baseDate = new Date(2026, 6, 4); 
+        const totalDays = 12;
+        const colWidth = 75;  
+        const rowHeight = 56; 
+        
+        let bookings = [];
+        const groupColors = ["bg-emerald-200 text-emerald-900 border-emerald-400", "bg-amber-200 text-amber-900 border-amber-400", "bg-rose-200 text-rose-900 border-rose-400", "bg-purple-200 text-purple-900 border-purple-400", "bg-indigo-200 text-indigo-900 border-indigo-400", "bg-sky-200 text-sky-900 border-sky-400"];
+        let currentHighlightedGroup = null;
+
+        async function fetchCloudData() {
+            const statusBar = document.getElementById("status-bar");
+            statusBar.innerHTML = `<span>⏳ 正在經由安全密道同步雙表資料...</span>`;
+            try {
+                const response = await fetch(`${APPS_SCRIPT_URL}?timestamp=${new Date().getTime()}`);
+                bookings = await response.json();
+                
+                statusBar.className = "bg-emerald-50 border-l-4 border-emerald-500 p-3 rounded-r-lg text-xs text-emerald-800 shadow-xs flex justify-between items-center";
+                statusBar.innerHTML = `<span>✅ 跨表同步成功！共載入 ${bookings.length} 筆資料</span> <span class="text-[10px] text-slate-400">${new Date().toLocaleTimeString()}</span>`;
+                
+                renderGanttChart();
+            } catch (error) {
+                console.error(error);
+                statusBar.className = "bg-rose-50 border-l-4 border-rose-500 p-3 rounded-r-lg text-xs text-rose-800 shadow-xs";
+                statusBar.innerHTML = `<span>❌ 同步失敗，請確認欄位順序與 Apps Script 設定。</span>`;
+            }
+        }
+
+        function initApp() {
+            renderStaticElements();
+            fetchCloudData();
+        }
+
+        function renderStaticElements() {
+            document.getElementById("room-labels-container").innerHTML = rooms.map(r => `
+                <div class="h-14 border-b border-slate-200 flex items-center px-2 bg-slate-50">
+                    <span class="font-bold text-xs text-slate-800 tracking-tighter truncate">${r.label}</span>
+                </div>
+            `).join('');
+
+            let dateHtml = "";
+            const weekDays = ['日','一','二','三','四','五','六'];
+            for(let i=0; i<totalDays; i++) {
+                let d = new Date(baseDate);
+                d.setDate(baseDate.getDate() + i);
+                let isWeekend = d.getDay() === 0 || d.getDay() === 6 ? 'text-rose-500' : 'text-slate-500';
+                dateHtml += `
+                    <div class="border-r border-slate-200 flex flex-col justify-center items-center shrink-0" style="width: ${colWidth}px">
+                        <span class="text-xs font-bold">${d.getMonth()+1}/${d.getDate()}</span>
+                        <span class="text-[10px] ${isWeekend}">(${weekDays[d.getDay()]})</span>
+                    </div>
+                `;
+            }
+            document.getElementById("date-headers-container").innerHTML = dateHtml;
+        }
+
+        function renderGanttChart() {
+            const container = document.getElementById("gantt-rows-container");
+            container.innerHTML = "";
+
+            rooms.forEach(() => {
+                let rowBg = document.createElement("div");
+                rowBg.className = "flex h-14 border-b border-slate-200";
+                for(let i=0; i<totalDays; i++) {
+                    rowBg.innerHTML += `<div class="border-r border-slate-100 shrink-0" style="width: ${colWidth}px"></div>`;
+                }
+                container.appendChild(rowBg);
+            });
+
+            let groupColorMap = {};
+            let colorIdx = 0;
+
+            bookings.forEach(bk => {
+                let groupId = bk.name;
+                if(bk.note && bk.note.includes("同")) {
+                    const match = bk.note.match(/同([^\s（()]+)/);
+                    if(match && match[1]) groupId = match[1];
+                }
+
+                if(!groupColorMap[groupId]) {
+                    groupColorMap[groupId] = groupColors[colorIdx % groupColors.length];
+                    colorIdx++;
+                }
+
+                const dateIn = new Date(bk.in);
+                const dateOut = new Date(bk.out);
+                const startDayIndex = Math.floor((dateIn - baseDate) / (1000 * 60 * 60 * 24));
+                const duration = Math.floor((dateOut - dateIn) / (1000 * 60 * 60 * 24));
+                const roomIndex = rooms.findIndex(r => r.id === bk.room);
+
+                if(roomIndex !== -1 && startDayIndex + duration >= 0 && startDayIndex < totalDays) {
+                    const leftPos = startDayIndex * colWidth;
+                    const blockWidth = duration * colWidth;
+                    const topPos = roomIndex * rowHeight;
+
+                    const bar = document.createElement("div");
+                    let isHighlighted = currentHighlightedGroup === groupId;
+                    let opacityClass = currentHighlightedGroup && !isHighlighted ? 'opacity-25' : 'opacity-100';
+                    let highlightBorder = isHighlighted ? 'ring-2 ring-slate-900 z-30 scale-y-105 shadow-md' : 'border';
+                    let depositTag = bk.status === "已匯訂" ? " 💰" : "";
+
+                    bar.className = `absolute h-10 rounded-lg ${highlightBorder} ${groupColorMap[groupId]} ${opacityClass} transition-all duration-150 text-xs font-bold cursor-pointer flex items-center px-2 truncate shadow-xs`;
+                    bar.style.left = `${leftPos + 4}px`;
+                    bar.style.width = `${blockWidth - 8}px`;
+                    bar.style.top = `${topPos + 8}px`;
+                    bar.innerText = bk.name + depositTag;
+
+                    bar.onclick = (e) => {
+                        e.stopPropagation();
+                        if (currentHighlightedGroup === groupId) {
+                            currentHighlightedGroup = null;
+                            closeDetailModal();
+                        } else {
+                            currentHighlightedGroup = groupId;
+                            showDetailModal(bk);
+                        }
+                        renderGanttChart();
+                    };
+                    container.appendChild(bar);
+                }
+            });
+        }
+
+        function showDetailModal(bk) {
+            const content = document.getElementById("detail-content");
+            const actions = document.getElementById("detail-actions");
+            
+            // 手機端排版：拆分為基本、交通、船票三大視窗，字大好閱讀
+            content.innerHTML = `
+                <div class="col-span-2 bg-slate-100 p-2 rounded-lg text-slate-700 font-bold text-xs flex justify-between">
+                    <span>📌 基本住宿資訊</span>
+                    <span class="text-sky-600">${bk.room}</span>
+                </div>
+                <div><span class="text-slate-400">訂房大名：</span><strong class="text-base text-slate-900">${bk.name}</strong></div>
+                <div><span class="text-slate-400">連絡電話：</span><a href="tel:${bk.phone}" class="text-sky-600 underline font-bold">${bk.phone}</a></div>
+                <div><span class="text-slate-400">入住日期：</span><strong>${bk.in}</strong></div>
+                <div><span class="text-slate-400">退房日期：</span><strong>${bk.out}</strong></div>
+                <div><span class="text-slate-400">總人數：</span><span class="px-2 py-0.5 bg-slate-200 rounded font-bold">${bk.pax} 人</span></div>
+                <div><span class="text-slate-400">交通方式：</span><span class="text-slate-900 font-medium">${bk.traffic}</span></div>
+
+                <div class="col-span-2 bg-amber-50 p-2 rounded-lg text-amber-800 font-bold text-xs">🛵 車輛與特別需求</div>
+                <div><span class="text-slate-400">代訂機車：</span><span class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded font-bold">${bk.scooter} 台</span></div>
+                <div><span class="text-slate-400">代訂汽車：</span><span class="px-2 py-0.5 bg-blue-100 text-blue-900 rounded font-bold">${bk.car} 台</span></div>
+                <div class="col-span-2"><span class="text-slate-400">特別需求說明：</span><p class="text-slate-700 bg-slate-50 p-2 rounded mt-1 text-xs">${bk.special}</p></div>
+                <div class="col-span-2"><span class="text-slate-400">備註事項：</span><p class="text-slate-700 bg-slate-50 p-2 rounded mt-1 text-xs">${bk.note || '無'}</p></div>
+
+                <div class="col-span-2 bg-blue-50 p-2 rounded-lg text-blue-800 font-bold text-xs flex justify-between">
+                    <span>🚢 船票代訂管理 (手動填寫)</span>
+                    <span>人數: ${bk.boatPax} 人</span>
+                </div>
+                <div class="col-span-2"><span class="text-slate-400">船票班次與資訊：</span><p class="text-slate-700 bg-slate-50 p-2 rounded mt-1 text-xs">${bk.boatInfo}</p></div>
+            `;
+            
+            // 獨立帳務明細渲染
+            if (bk.status === "已匯訂") {
+                content.innerHTML += `
+                    <div class="col-span-2 border-t border-dashed border-emerald-300 pt-2 bg-emerald-50 p-2 rounded-xl text-xs space-y-1">
+                        <div class="font-bold text-emerald-800 flex items-center gap-1">💵 獨立帳務表對帳紀錄：</div>
+                        <div class="grid grid-cols-3 text-slate-600">
+                            <div>📅 日期: <strong class="text-slate-900">${bk.payDate}</strong></div>
+                            <div>🔢 末五碼: <strong class="text-amber-700">${bk.lastFive}</strong></div>
+                            <div>💰 金額: <strong class="text-emerald-700">${bk.payAmount} 元</strong></div>
+                        </div>
+                    </div>
+                `;
+                actions.innerHTML = `
+                    <div class="w-full text-center py-2.5 bg-emerald-600 text-white font-bold rounded-xl shadow">
+                        ✓ 帳務已完成跨表對帳
+                    </div>
+                `;
+            } else {
+                actions.innerHTML = `
+                    <button onclick="openDepositModal('${bk.name}', '${bk.room}', '${bk.in}')" class="w-full py-2.5 bg-sky-500 active:scale-[0.99] text-white font-bold rounded-xl shadow-md transition hover:bg-sky-600 flex items-center justify-center gap-1">
+                        💰 標記為「已匯訂」并輸入明細
+                    </button>
+                `;
+            }
+            document.getElementById("detail-modal").classList.remove("hidden");
+        }
+
+        function openDepositModal(name, room, checkIn) {
+            document.getElementById("dep-name").value = name;
+            document.getElementById("dep-room").value = room;
+            document.getElementById("dep-in").value = checkIn;
+            document.getElementById("dep-date").value = new Date().toISOString().split('T')[0];
+            document.getElementById("dep-five").value = "";
+            document.getElementById("dep-amount").value = "";
+            document.getElementById("deposit-modal").classList.remove("hidden");
+        }
+
+        function closeDepositModal() { document.getElementById("deposit-modal").classList.add("hidden"); }
+
+        document.getElementById("deposit-form").onsubmit = async function(e) {
+            e.preventDefault();
+            const name = document.getElementById("dep-name").value;
+            const room = document.getElementById("dep-room").value;
+            const checkIn = document.getElementById("dep-in").value;
+            const payDate = document.getElementById("dep-date").value;
+            const lastFive = document.getElementById("dep-five").value;
+            const payAmount = document.getElementById("dep-amount").value;
+
+            const btn = this.querySelector('button[type="submit"]');
+            btn.disabled = true;
+            btn.innerText = "⏳ 正在獨立寫入帳務表...";
+
+            try {
+                const url = `${APPS_SCRIPT_URL}?action=updateStatus&name=${encodeURIComponent(name)}&room=${encodeURIComponent(room)}&in=${encodeURIComponent(checkIn)}&payDate=${encodeURIComponent(payDate)}&lastFive=${encodeURIComponent(lastFive)}&payAmount=${encodeURIComponent(payAmount)}`;
+                const response = await fetch(url);
+                const result = await response.json();
+
+                if (result.status === "success") {
+                    const localIdx = bookings.findIndex(bk => bk.name === name && bk.room === room && bk.in === checkIn);
+                    if (localIdx !== -1) {
+                        bookings[localIdx].status = "已匯訂";
+                        bookings[localIdx].payDate = payDate;
+                        bookings[localIdx].lastFive = lastFive;
+                        bookings[localIdx].payAmount = payAmount;
+                        showDetailModal(bookings[localIdx]);
+                    }
+                    closeDepositModal();
+                    renderGanttChart();
+                } else {
+                    alert("寫入失敗：" + result.msg);
+                }
+            } catch (error) {
+                console.error(error);
+                alert("網路連線錯誤，無法獨立寫入帳務表！");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "確認送出雲端";
+            }
+        };
+
+        function closeDetailModal() { document.getElementById("detail-modal").classList.add("hidden"); }
+        document.addEventListener('click', () => { 
+            if(document.getElementById("deposit-modal").classList.contains("hidden") && currentHighlightedGroup){ 
+                currentHighlightedGroup = null; 
+                closeDetailModal(); 
+                renderGanttChart(); 
+            } 
+        });
+        window.onload = initApp;
+    </script>
+</body>
+</html>
